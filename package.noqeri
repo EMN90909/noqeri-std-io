@@ -1,6 +1,6 @@
 package {
-    name: "noqeri/std-io"
-    version: "1.0.0"
+    name: "noqeri/stdio"
+    version: "1.1.0"
     edition: "2026"
     entry: "src/std_io.noqeri"
     profile: "library"

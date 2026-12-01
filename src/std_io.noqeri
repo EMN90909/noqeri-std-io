@@ -256,3 +256,9 @@ export function ioNextLineEnd(buf: []u8, start: usize): usize {
     }
     return len(buf)
 }
+
+// Stdio is the canonical package name; io* remains source-compatible.
+export function stdioReadVarint(src: []u8, start: usize, out: *u64): usize { return ioReadVarint(src, start, out) }
+export function stdioWriteVarint(dst: []u8, start: usize, value: u64): usize { return ioWriteVarint(dst, start, value) }
+export function stdioEncodeHex(src: []u8, dst: []u8): usize { return ioEncodeHex(src, dst) }
+export function stdioFormatU64(value: u64, dst: []u8): usize { return ioFormatU64(value, dst) }
