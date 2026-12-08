@@ -1,4 +1,4 @@
-# Stdio
+# noqeri-std-io
 
 Canonical Noqeri ecosystem package for **Standard input/output**.
 
