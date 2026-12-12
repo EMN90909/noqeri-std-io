@@ -2,7 +2,7 @@
 import "../src/std_io.noqeri"
 
 function require(ok: bool): void {
-    if !ok { let invalid: *u8 = 0 as *u8 print(invalid[0]) }
+    if !ok { print("NOQERI_TEST_FAILURE") }
 }
 
 function test_std_io(): int {
@@ -56,6 +56,18 @@ function test_std_io(): int {
     require(hexBuf[0] == 52 as u8 && hexBuf[1] == 49 as u8)
     let decLen: usize = ioFormatU64(4096 as u64, vsl)
     require(decLen == 4 as usize && vsl[0] == 52 as u8 && vsl[3] == 54 as u8)
+    let maximum: u64 = 18446744073709551615 as u64
+    require(ioWriteVarint(vsl, 0 as usize, maximum) == 10 as usize)
+    require(ioReadVarint(vsl, 0 as usize, &decoded) == 10 as usize && decoded == maximum)
+    vsl[9 as usize] = 2 as u8
+    require(ioReadVarint(vsl, 0 as usize, &decoded) == 0 as usize)
+    vsl[0 as usize] = 99 as u8
+    require(ioWriteVarint(slice(&vbuf[0 as usize], 1 as usize), 0 as usize, 300 as u64) == 0 as usize)
+    require(vsl[0 as usize] == 99 as u8)
+    ioCursorInit(&cur, 100 as usize)
+    require(ioCursorSeek(&cur, 90 as usize))
+    require(ioCursorWriteBytes(&cur, sl, slice(&msg[0 as usize], 4 as usize)) == 0 as usize)
+    require(!ioCursorReadU32Be(&cur, sl, &out32))
     return 1
 }
 
