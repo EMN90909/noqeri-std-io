@@ -59,7 +59,7 @@ export function ioCursorReadU8(c: *IoCursor, buf: []u8, out: *u8): bool {
 }
 
 export function ioCursorReadU16Be(c: *IoCursor, buf: []u8, out: *u32): bool {
-    if c.pos + 2 as usize > len(buf) || c.pos + 2 as usize > c.limit { c.lastStatus = -2 return false }
+    if c.pos > len(buf) || c.pos > c.limit || len(buf) - c.pos < 2 as usize || c.limit - c.pos < 2 as usize { c.lastStatus = -2 return false }
     let v: u32 = ((buf[c.pos] as u32) * 256 as u32) + (buf[c.pos + 1 as usize] as u32)
     c.pos = c.pos + 2 as usize
     out[0 as usize] = v
@@ -68,7 +68,7 @@ export function ioCursorReadU16Be(c: *IoCursor, buf: []u8, out: *u32): bool {
 }
 
 export function ioCursorReadU32Be(c: *IoCursor, buf: []u8, out: *u32): bool {
-    if c.pos + 4 as usize > len(buf) || c.pos + 4 as usize > c.limit { c.lastStatus = -2 return false }
+    if c.pos > len(buf) || c.pos > c.limit || len(buf) - c.pos < 4 as usize || c.limit - c.pos < 4 as usize { c.lastStatus = -2 return false }
     let b0: u64 = buf[c.pos] as u64
     let b1: u64 = buf[c.pos + 1 as usize] as u64
     let b2: u64 = buf[c.pos + 2 as usize] as u64
@@ -89,7 +89,7 @@ export function ioCursorWriteU8(c: *IoCursor, buf: []u8, val: u8): bool {
 }
 
 export function ioCursorWriteU16Be(c: *IoCursor, buf: []u8, val: u32): bool {
-    if c.pos + 2 as usize > len(buf) || c.pos + 2 as usize > c.limit { c.lastStatus = -3 return false }
+    if c.pos > len(buf) || c.pos > c.limit || len(buf) - c.pos < 2 as usize || c.limit - c.pos < 2 as usize { c.lastStatus = -3 return false }
     buf[c.pos] = ((val / 256 as u32) % 256 as u32) as u8
     buf[c.pos + 1 as usize] = (val % 256 as u32) as u8
     c.pos = c.pos + 2 as usize
@@ -98,7 +98,7 @@ export function ioCursorWriteU16Be(c: *IoCursor, buf: []u8, val: u32): bool {
 }
 
 export function ioCursorWriteU32Be(c: *IoCursor, buf: []u8, val: u32): bool {
-    if c.pos + 4 as usize > len(buf) || c.pos + 4 as usize > c.limit { c.lastStatus = -3 return false }
+    if c.pos > len(buf) || c.pos > c.limit || len(buf) - c.pos < 4 as usize || c.limit - c.pos < 4 as usize { c.lastStatus = -3 return false }
     let v: u64 = val as u64
     buf[c.pos] = ((v / 16777216 as u64) % 256 as u64) as u8
     buf[c.pos + 1 as usize] = ((v / 65536 as u64) % 256 as u64) as u8
@@ -111,6 +111,7 @@ export function ioCursorWriteU32Be(c: *IoCursor, buf: []u8, val: u32): bool {
 
 export function ioCursorWriteBytes(c: *IoCursor, dst: []u8, src: []u8): usize {
     let rem: usize = ioCursorRemaining(c)
+    if c.pos > len(dst) { c.lastStatus = -3 return 0 as usize }
     if rem > len(dst) - c.pos { rem = len(dst) - c.pos }
     let n: usize = len(src)
     if n > rem { n = rem }
@@ -167,42 +168,45 @@ export function ioRingRead(r: *IoRingBuffer, dst: []u8): usize {
     return n
 }
 
+// Canonical unsigned LEB128: at most ten bytes for a u64.
 export function ioWriteVarint(dst: []u8, start: usize, val: u64): usize {
+    if start > len(dst) { return 0 as usize }
+    let n: usize = 1 as usize
     let v: u64 = val
-    let pos: usize = start
-    let done: bool = false
-    while !done {
-        if pos >= len(dst) { return 0 as usize }
-        let byteVal: u8 = (v % 128 as u64) as u8
+    while v >= 128 as u64 { v = v / 128 as u64 n = n + 1 as usize }
+    if n > len(dst) - start { return 0 as usize }
+    v = val
+    let i: usize = 0 as usize
+    while i < n {
+        let b: u64 = v % 128 as u64
         v = v / 128 as u64
-        if v > 0 as u64 {
-            dst[pos] = (byteVal as u64 + 128 as u64) as u8
-            pos = pos + 1 as usize
-        } else {
-            dst[pos] = byteVal
-            pos = pos + 1 as usize
-            done = true
-        }
+        if v != 0 as u64 { b = b + 128 as u64 }
+        dst[start + i] = b as u8
+        i = i + 1 as usize
     }
-    return pos - start
+    return n
 }
 
 export function ioReadVarint(src: []u8, start: usize, outVal: *u64): usize {
+    if outVal == null || start >= len(src) { return 0 as usize }
     let pos: usize = start
     let shiftMul: u64 = 1 as u64
     let result: u64 = 0 as u64
     let count: usize = 0 as usize
-    while pos < len(src) && count < 9 as usize {
+    while pos < len(src) && count < 10 as usize {
         let b: u8 = src[pos]
         pos = pos + 1 as usize
         count = count + 1 as usize
         let low: u64 = (b as u64) % 128 as u64
-        result = result + low * shiftMul
+        if count == 10 as usize && b > 1 as u8 { return 0 as usize }
         if b < 128 as u8 {
+            if count > 1 as usize && low == 0 as u64 { return 0 as usize }
+            result = result + low * shiftMul
             outVal[0 as usize] = result
             return count
         }
-        shiftMul = shiftMul * 128 as u64
+        result = result + low * shiftMul
+        if count < 10 as usize { shiftMul = shiftMul * 128 as u64 }
     }
     return 0 as usize
 }
@@ -214,7 +218,7 @@ export function ioHexNibble(n: u8): u8 {
 }
 
 export function ioEncodeHex(src: []u8, dst: []u8): usize {
-    if len(dst) < len(src) * 2 as usize { return 0 as usize }
+    if len(src) > len(dst) / 2 as usize { return 0 as usize }
     let i: usize = 0 as usize
     while i < len(src) {
         let b: u8 = src[i]
